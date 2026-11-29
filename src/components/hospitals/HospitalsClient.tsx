@@ -63,10 +63,10 @@ const sel: React.CSSProperties = { ...inp, appearance: "none" };
 function HospitalModal({ hospital, onClose, onSave }: {
   hospital: Hospital | null;
   onClose: () => void;
-  onSave: (data: Partial<Hospital> & { portalEmail?: string }) => Promise<void>;
+  onSave: (data: Partial<Hospital> & { portalEmail?: string; portalPassword?: string }) => Promise<void>;
 }) {
   const isEdit = !!hospital;
-  const [form, setForm] = useState<Partial<Hospital> & { portalEmail?: string }>(
+  const [form, setForm] = useState<Partial<Hospital> & { portalEmail?: string; portalPassword?: string }>(
     hospital ? { ...hospital } : { hospitalType: "ACUTE_CARE", status: "PROSPECT" }
   );
   const [saving, setSaving] = useState(false);
@@ -184,6 +184,11 @@ function HospitalModal({ hospital, onClose, onSave }: {
                   <label style={{ fontSize: "0.72rem", color: C.muted, display: "block", marginBottom: 4 }}>PORTAL EMAIL *</label>
                   <input style={inp} required type="email" value={form.portalEmail ?? ""} onChange={e => set("portalEmail", e.target.value)} placeholder="admin@hospital.org" />
                 </div>
+                <div style={{ gridColumn: "1/-1" }}>
+                  <label style={{ fontSize: "0.72rem", color: C.muted, display: "block", marginBottom: 4 }}>PORTAL PASSWORD *</label>
+                  <input style={inp} required type="password" minLength={8} value={form.portalPassword ?? ""} onChange={e => set("portalPassword", e.target.value)} placeholder="At least 8 characters" autoComplete="new-password" />
+                  <p style={{ fontSize: "0.72rem", color: C.muted, marginTop: 4 }}>The hospital signs in to its portal with this password.</p>
+                </div>
               </>
             )}
 
@@ -243,7 +248,7 @@ export default function HospitalsClient({ initialHospitals }: { initialHospitals
       h.city?.toLowerCase()?.includes(q) || h.state?.toLowerCase()?.includes(q));
   });
 
-  async function handleSave(data: Partial<Hospital> & { portalEmail?: string }) {
+  async function handleSave(data: Partial<Hospital> & { portalEmail?: string; portalPassword?: string }) {
     const ex = modal !== "add" && modal !== null ? modal : null;
     const { user: _u, _count: _c, id: _id, createdAt: _ca, ...payload } = data as Record<string, unknown>;
 
@@ -375,3 +380,4 @@ export default function HospitalsClient({ initialHospitals }: { initialHospitals
     </div>
   );
 }
+

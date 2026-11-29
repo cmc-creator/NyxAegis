@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
@@ -33,14 +34,23 @@ export async function POST(req: NextRequest) {
   }
   try {
     const body = await req.json();
-    const { portalEmail, ...rest } = body;
+    const { portalEmail, portalPassword, ...rest } = body;
 
     if (!portalEmail) return NextResponse.json({ error: "Portal email is required" }, { status: 400 });
+    if (!portalPassword) return NextResponse.json({ error: "Portal password is required" }, { status: 400 });
+    if (typeof portalPassword !== "string" || portalPassword.length < 8) {
+      return NextResponse.json({ error: "Password must be at least 8 characters" }, { status: 400 });
+    }
     if (!rest.hospitalName) return NextResponse.json({ error: "Hospital name is required" }, { status: 400 });
 
     // Check email isn't already taken
     const existing = await prisma.user.findUnique({ where: { email: portalEmail } });
     if (existing) return NextResponse.json({ error: "A user with that email already exists" }, { status: 409 });
+
+    // Hash the supplied portal password the same way signup does, so the
+    // portal User can sign in with it through NextAuth credentials.
+    // Never store the plaintext password anywhere.
+    const hashedPortalPassword = await bcrypt.hash(portalPassword, 10);
 
     // Auto-create a portal User for the hospital, then create the Hospital linked to it
     const hospital = await prisma.$transaction(async (tx) => {
@@ -48,6 +58,7 @@ export async function POST(req: NextRequest) {
         data: {
           email: portalEmail,
           name: rest.primaryContactName ?? rest.hospitalName,
+          password: hashedPortalPassword,
           role: "ACCOUNT",
           emailVerified: new Date(), // admin-created portal account; no verify gate
         },
@@ -81,3 +92,4 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Failed to create hospital" }, { status: 500 });
   }
 }
+
