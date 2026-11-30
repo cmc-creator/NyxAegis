@@ -39,7 +39,7 @@ function checkInMemory(params: {
 
 // ── Upstash / Vercel KV distributed rate limiter ───────────────────────────
 // Requires env vars: UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN
-// (Vercel KV automatically provides KV_REST_API_URL / KV_REST_API_TOKEN -
+// (Vercel KV automatically provides KV_REST_API_URL / KV_REST_API_TOKEN —
 //  map those to the Upstash names in your Vercel project settings, or set
 //  UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN directly.)
 
@@ -99,12 +99,19 @@ export async function checkRateLimit(params: {
   const limiter = getLimiter(params.namespace, params.limit, params.windowMs);
 
   if (!limiter) {
-    // No Redis configured - use in-memory (local dev / fallback)
+    // No Redis configured — use in-memory (local dev / fallback)
     return checkInMemory(params);
   }
 
+  // @upstash/ratelimit 2.2.2 rejects identifiers containing characters
+  // like / or % (common in user-agent strings). This function fails
+  // open on limiter errors, so an unsanitized key would silently
+  // disable rate limiting for most browsers. Strip unsafe characters
+  // at this single choke point so every caller's key stays valid.
+  const safeKey = params.key.replace(/[^a-zA-Z0-9._:-]/g, "_");
+
   try {
-    const { success, remaining, reset } = await limiter.limit(params.key);
+    const { success, remaining, reset } = await limiter.limit(safeKey);
     const retryAfterSeconds = Math.max(Math.ceil((reset - Date.now()) / 1000), 1);
     return { allowed: success, remaining, retryAfterSeconds };
   } catch {
