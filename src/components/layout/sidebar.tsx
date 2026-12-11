@@ -368,6 +368,15 @@ export function Sidebar({ role, userName, userEmail }: SidebarProps) {
           </svg>
           Ask Aegis AI
         </button>
+        <a
+          href="https://play.google.com/store/apps/details?id=com.nyxcollective.nyxaegis"
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(event) => { if (/iPhone|iPad|iPod/i.test(navigator.userAgent || "")) event.currentTarget.href = "https://apps.apple.com/us/app/nyxaegis-crm/id6838139463"; }}
+          style={{ width: "100%", background: "rgba(255,255,255,0.04)", border: `1px solid ${BORDER}`, borderRadius: 6, padding: "11px 7px", minHeight: 44, fontSize: "0.78rem", color: TEXT, cursor: "pointer", fontWeight: 600, marginBottom: 6, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, textDecoration: "none", boxSizing: "border-box" }}
+        >
+          ⭐ Leave a Rating
+        </a>
         <button
           onClick={() => signOut({ callbackUrl: "/login" })}
           style={{ width: "100%", background: "rgba(239,68,68,0.06)", border: "1px solid rgba(239,68,68,0.12)", borderRadius: 6, padding: "11px 7px", minHeight: 44, fontSize: "0.78rem", color: "#f87171", cursor: "pointer", fontWeight: 500 }}
