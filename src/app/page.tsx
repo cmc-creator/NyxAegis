@@ -87,6 +87,7 @@ function DashboardMock() {
         <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#febc2e", display: "inline-block" }} />
         <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#28c840", display: "inline-block" }} />
         <span style={{ flex: 1, textAlign: "center", fontSize: "0.68rem", color: C.dim, letterSpacing: "0.05em" }}>Referral Source Dashboard - Q1 2026</span>
+        <span style={{ fontSize: "0.58rem", color: C.dim, letterSpacing: "0.12em", textTransform: "uppercase", border: `1px solid ${C.border}`, borderRadius: 999, padding: "2px 8px", whiteSpace: "nowrap" }}>Sample data</span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3,1fr)", gap: 1, background: C.border, borderBottom: `1px solid ${C.border}` }}>
         {[{ label: "Referrals MTD", value: "59", color: "var(--nyx-accent)" }, { label: "Active Sources", value: "38", color: "#a78bfa" }, { label: "Goal Attainment", value: "103%", color: "var(--nyx-accent)" }].map((k) => (
