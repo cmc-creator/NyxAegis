@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { billingConfigured, getWorkspaceOrg, isTierKey, TIERS, type TierKey } from "@/lib/billing";
+import { auth } from "@/lib/auth";
+import { billingConfigured, effectivePlan, getWorkspaceOrg, TIERS, type TierKey } from "@/lib/billing";
 import { ManageBillingButton, SubscribeButton } from "@/components/billing/BillingActions";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +10,14 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
   const org = await getWorkspaceOrg();
   const repCount = await prisma.rep.count();
   const configured = billingConfigured();
-  const currentTier: TierKey = isTierKey(org.planTier) ? org.planTier : "starter";
-  const subscribed = Boolean(org.stripeSubscriptionId) && (org.subscriptionStatus === "active" || org.subscriptionStatus === "trialing");
+  const session = await auth();
+  // Owner accounts are comped at Enterprise with billing bypassed; the
+  // stored subscription state is left untouched and still governs everyone
+  // else.
+  const plan = effectivePlan(org, session?.user?.email);
+  const currentTier: TierKey = plan.tier;
+  const subscribed = plan.subscribed;
+  const ownerComped = plan.ownerComped;
 
   const card = { background: "rgba(255,255,255,0.03)", border: "1px solid rgba(216,232,244,0.08)", borderRadius: 14, padding: "24px 28px", marginBottom: 20 } as const;
 
@@ -46,9 +53,9 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
           {TIERS[currentTier].name} · ${TIERS[currentTier].monthly}/mo
         </h2>
         <p style={{ margin: "0 0 6px", color: "rgba(216,232,244,0.55)", lineHeight: 1.6 }}>
-          Status: {subscribed ? `Subscribed (${org.subscriptionStatus})` : "Not subscribed yet"} · Reps: {repCount} of {TIERS[currentTier].seats ?? "unlimited"}
+          Status: {ownerComped ? "Owner comp - Enterprise included, no subscription required" : subscribed ? `Subscribed (${org.subscriptionStatus})` : "Not subscribed yet"} · Reps: {repCount} of {TIERS[currentTier].seats ?? "unlimited"}
         </p>
-        {subscribed && <ManageBillingButton />}
+        {subscribed && !ownerComped && <ManageBillingButton />}
       </div>
 
       <div className="nyx-store-hide" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 16 }}>
@@ -64,10 +71,10 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
               <p style={{ color: "rgba(216,232,244,0.55)", lineHeight: 1.6, minHeight: 66 }}>
                 {tier.blurb}<br />{tier.seats ? `Up to ${tier.seats} reps.` : "Unlimited reps."}
               </p>
-              {!isCurrent && (subscribed
+              {!ownerComped && !isCurrent && (subscribed
                 ? <ManageBillingButton />
                 : <SubscribeButton tier={key} label={`Subscribe to ${tier.name}`} configured={configured} />)}
-              {isCurrent && subscribed && <ManageBillingButton />}
+              {!ownerComped && isCurrent && subscribed && <ManageBillingButton />}
             </div>
           );
         })}

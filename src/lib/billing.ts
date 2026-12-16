@@ -25,6 +25,46 @@ export function tierForPriceId(priceId: string | null | undefined): TierKey | nu
   return null;
 }
 
+// Owner comp: the platform owner's own accounts always run at the top tier
+// with billing bypassed - no subscription required and no seat cap. The
+// owner standard is info@nyxcollectivellc.com (primary) with
+// icequeen42426@gmail.com as fallback. Recognition is by the signed-in
+// email, server-side only, and is computed at read time: nothing is ever
+// written to the Organization row for the comp, so Stripe webhooks and
+// subscription changes keep working exactly as before for everyone else.
+export const OWNER_EMAILS: readonly string[] = [
+  "info@nyxcollectivellc.com",
+  "icequeen42426@gmail.com",
+];
+
+export function isOwnerEmail(email: string | null | undefined): boolean {
+  if (!email) return false;
+  return OWNER_EMAILS.includes(email.toLowerCase().trim());
+}
+
+export type WorkspacePlan = {
+  tier: TierKey;
+  subscribed: boolean;
+  ownerComped: boolean;
+};
+
+// Effective plan for the workspace as seen by a given signed-in email.
+// Owner accounts see Enterprise with billing bypassed; everyone else sees
+// exactly what the stored subscription state says.
+export function effectivePlan(
+  org: { planTier: string; stripeSubscriptionId: string | null; subscriptionStatus: string | null },
+  email: string | null | undefined
+): WorkspacePlan {
+  if (isOwnerEmail(email)) {
+    return { tier: "enterprise", subscribed: true, ownerComped: true };
+  }
+  const tier: TierKey = isTierKey(org.planTier) ? org.planTier : "starter";
+  const subscribed =
+    Boolean(org.stripeSubscriptionId) &&
+    (org.subscriptionStatus === "active" || org.subscriptionStatus === "trialing");
+  return { tier, subscribed, ownerComped: false };
+}
+
 export function billingConfigured(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY);
 }

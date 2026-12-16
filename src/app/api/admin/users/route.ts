@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { getWorkspaceOrg, isTierKey, TIERS } from "@/lib/billing";
+import { effectivePlan, getWorkspaceOrg, TIERS } from "@/lib/billing";
 
 export const maxDuration = 30;
 
@@ -58,7 +58,9 @@ export async function POST(req: NextRequest) {
 
     if (role === "REP") {
       const org = await getWorkspaceOrg();
-      const tier = isTierKey(org.planTier) ? TIERS[org.planTier] : TIERS.starter;
+      // Owner accounts run comped at Enterprise (unlimited seats), so the
+      // seat cap only binds workspaces on a real stored plan.
+      const tier = TIERS[effectivePlan(org, session.user.email).tier];
       if (tier.seats !== null) {
         const repCount = await prisma.rep.count();
         if (repCount >= tier.seats) {
