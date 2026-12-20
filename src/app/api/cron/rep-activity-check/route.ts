@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { sendRepInactiveEmail } from "@/lib/email";
+import { sendNotificationDigestEmail, isNagEmailExcluded } from "@/lib/email";
 
 export const maxDuration = 30;
 
@@ -51,6 +51,8 @@ export async function GET(req: NextRequest) {
   const inactiveReps = reps.filter((r) => r.activities.length === 0);
 
   let notificationsCreated = 0;
+  let digestEmailsSent = 0;
+  let digestEmailsSkipped = 0;
 
   for (const rep of inactiveReps) {
     const user = rep.user;
@@ -68,13 +70,18 @@ export async function GET(req: NextRequest) {
     });
     notificationsCreated++;
 
-    // Email
+    // Email (digest format; demo, seeded, and App Review accounts excluded)
     if (user.email) {
-      await sendRepInactiveEmail({
-        to: user.email,
-        name: user.name ?? "",
-        daysSinceActivity: INACTIVE_DAYS,
-      });
+      if (isNagEmailExcluded(user.email)) {
+        digestEmailsSkipped++;
+      } else {
+        await sendNotificationDigestEmail({
+          to: user.email,
+          name: user.name ?? "",
+          activityDays: INACTIVE_DAYS,
+        });
+        digestEmailsSent++;
+      }
     }
   }
 
@@ -83,5 +90,7 @@ export async function GET(req: NextRequest) {
     activeRepsChecked: reps.length,
     inactiveReps: inactiveReps.length,
     notificationsCreated,
+    digestEmailsSent,
+    digestEmailsSkipped,
   });
 }

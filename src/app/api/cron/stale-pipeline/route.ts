@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { sendStalePipelineEmail } from "@/lib/email";
+import { sendNotificationDigestEmail, isNagEmailExcluded, type NagDigestStaleItem } from "@/lib/email";
 
 export const maxDuration = 30;
 
@@ -54,6 +54,9 @@ export async function GET(req: NextRequest) {
 
   let notificationsCreated = 0;
 
+  // Group stale items per rep so each person gets ONE digest email per run
+  const digestByUser = new Map<string, { email: string; name: string; items: NagDigestStaleItem[] }>();
+
   for (const opp of staleOpps) {
     const repUser = opp.assignedRep?.user;
     if (!repUser) continue;
@@ -72,21 +75,38 @@ export async function GET(req: NextRequest) {
     });
     notificationsCreated++;
 
-    // Email
     if (repUser.email) {
-      await sendStalePipelineEmail({
-        to: repUser.email,
+      const entry: { email: string; name: string; items: NagDigestStaleItem[] } = digestByUser.get(repUser.id) ?? {
+        email: repUser.email,
         name: repUser.name ?? "",
-        oppTitle: opp.title,
-        stage: opp.stage,
-        daysStale,
-      });
+        items: [],
+      };
+      entry.items.push({ title: opp.title, stage: opp.stage, daysStale });
+      digestByUser.set(repUser.id, entry);
     }
+  }
+
+  let digestEmailsSent = 0;
+  let digestEmailsSkipped = 0;
+  for (const entry of digestByUser.values()) {
+    // Demo, seeded, and App Review accounts get no nag emails
+    if (isNagEmailExcluded(entry.email)) {
+      digestEmailsSkipped++;
+      continue;
+    }
+    await sendNotificationDigestEmail({
+      to: entry.email,
+      name: entry.name,
+      stale: entry.items,
+    });
+    digestEmailsSent++;
   }
 
   return NextResponse.json({
     ok: true,
     staleOpportunities: staleOpps.length,
     notificationsCreated,
+    digestEmailsSent,
+    digestEmailsSkipped,
   });
 }

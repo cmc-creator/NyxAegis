@@ -328,6 +328,114 @@ export async function sendRepInactiveEmail(opts: {
 }
 
 
+// ── Nag Email Exclusions ─────────────────────────────────────────────────────
+// Demo, seeded, and store review accounts never receive the reminder
+// ("nag") emails: stale pipeline, activity reminders, and overdue tasks.
+// The seeded demo reps and the App Review account are the plus-addressed
+// aliases of the company Gmail mailbox listed here. The pattern check also
+// covers any future test or review alias created the same house way
+// (nyxcollectivellc+<tag>@gmail.com). Real customers never use that mailbox.
+const NAG_EXCLUDED_EMAILS = new Set([
+  "nyxcollectivellc+aegisreview@gmail.com", // App Review account
+  "nyxcollectivellc+aegisrep@gmail.com", // Proof Rep (seeded demo rep)
+  "nyxcollectivellc+aegisjames@gmail.com", // James Ortega (seeded demo rep)
+  "nyxcollectivellc+aegissarah@gmail.com", // Sarah Mitchell (seeded demo rep)
+]);
+
+export function isNagEmailExcluded(email: string | null | undefined): boolean {
+  if (!email) return false;
+  const e = email.trim().toLowerCase();
+  if (NAG_EXCLUDED_EMAILS.has(e)) return true;
+  return /^nyxcollectivellc\+[^@]+@gmail\.com$/.test(e);
+}
+
+// ── Notification Digest ──────────────────────────────────────────────────────
+// One digest email per person per cron run, grouping every pending reminder
+// for that person into sections instead of one email per item.
+export interface NagDigestStaleItem {
+  title: string;
+  stage: string;
+  daysStale: number;
+}
+
+export interface NagDigestOverdueItem {
+  title: string;
+  dueDate: string;
+}
+
+function digestSection(color: string, heading: string, lines: string[], href: string, label: string): string {
+  return `
+    <div style="margin-bottom:22px;">
+      <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;color:${color};text-transform:uppercase;margin-bottom:8px;">${heading}</div>
+      ${lines.map((l) => `<div style="font-size:13px;color:rgba(237,228,207,0.8);padding:7px 0;border-bottom:1px solid rgba(237,228,207,0.07);">${l}</div>`).join("")}
+      <div style="margin-top:12px;">${btn(href, label, color, "#1a1208")}</div>
+    </div>
+  `;
+}
+
+export async function sendNotificationDigestEmail(opts: {
+  to: string;
+  name: string;
+  stale?: NagDigestStaleItem[];
+  activityDays?: number;
+  overdue?: NagDigestOverdueItem[];
+}) {
+  if (!canSend()) return;
+  const stale = opts.stale ?? [];
+  const overdue = opts.overdue ?? [];
+  const total = stale.length + overdue.length + (opts.activityDays ? 1 : 0);
+  if (total === 0) return;
+
+  const sections: string[] = [];
+  if (stale.length > 0) {
+    sections.push(
+      digestSection(
+        "#fbbf24",
+        `Stale Pipeline (${stale.length})`,
+        stale.map(
+          (i) => `<strong style="color:#ede4cf;">${i.title}</strong> &bull; ${i.stage.replace(/_/g, " ")} &bull; ${i.daysStale} days stale`
+        ),
+        `${BASE}/rep/opportunities`,
+        "Review Pipeline"
+      )
+    );
+  }
+  if (opts.activityDays) {
+    sections.push(
+      digestSection(
+        "#c084fc",
+        "Activity Reminder",
+        [`No logged activities in ${opts.activityDays} days. A quick entry keeps your log current.`],
+        `${BASE}/rep/activities`,
+        "Log Activity"
+      )
+    );
+  }
+  if (overdue.length > 0) {
+    sections.push(
+      digestSection(
+        "#f87171",
+        `Overdue Tasks (${overdue.length})`,
+        overdue.map((i) => `<strong style="color:#ede4cf;">${i.title}</strong> &bull; Was due: ${i.dueDate}`),
+        `${BASE}/rep/tasks`,
+        "View My Tasks"
+      )
+    );
+  }
+
+  await deliver({
+      from: FROM,
+      to: opts.to,
+      subject: `Your NyxAegis Digest: ${total} item${total === 1 ? "" : "s"} need attention`,
+      html: layout(`
+        <h2 style="margin:0 0 6px;color:#ede4cf;font-size:17px;font-weight:800;">Your Reminder Digest</h2>
+        <p style="color:rgba(237,228,207,0.55);margin:0 0 18px;font-size:14px;">Hi ${opts.name || "there"},<br>Everything waiting on you, in one email.</p>
+        ${sections.join("")}
+      `),
+    })
+    .catch((e: unknown) => console.error("[email] notification-digest failed:", e));
+}
+
 // ── Email Verification ───────────────────────────────────────────────────────
 export async function sendVerificationEmail(opts: { to: string; name: string; verifyUrl: string }) {
   if (!canSend()) return;

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { sendTaskDueSoonEmail, sendTaskOverdueEmail } from "@/lib/email";
+import { sendTaskDueSoonEmail, sendNotificationDigestEmail, isNagEmailExcluded, type NagDigestOverdueItem } from "@/lib/email";
 
 export const maxDuration = 30;
 
@@ -102,6 +102,9 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // Group overdue items per person so each person gets ONE digest email per run
+  const overdueDigestByUser = new Map<string, { email: string; name: string; items: NagDigestOverdueItem[] }>();
+
   for (const task of overdue) {
     const notifyUserId = task.rep?.user?.id ?? task.createdByUserId;
     if (!notifyUserId) continue;
@@ -116,17 +119,33 @@ export async function GET(req: NextRequest) {
     });
     created++;
 
-    // Also email the user
     const userEmail = task.rep?.user?.email ?? creatorMap[task.createdByUserId ?? ""]?.email;
     const userName = task.rep?.user?.name ?? creatorMap[task.createdByUserId ?? ""]?.name ?? "";
     if (userEmail) {
-      await sendTaskOverdueEmail({
-        to: userEmail,
+      const entry: { email: string; name: string; items: NagDigestOverdueItem[] } = overdueDigestByUser.get(notifyUserId) ?? {
+        email: userEmail,
         name: userName,
-        taskTitle: task.title,
-        dueDate: fmt(task.dueAt),
-      });
+        items: [],
+      };
+      entry.items.push({ title: task.title, dueDate: fmt(task.dueAt) });
+      overdueDigestByUser.set(notifyUserId, entry);
     }
+  }
+
+  let digestEmailsSent = 0;
+  let digestEmailsSkipped = 0;
+  for (const entry of overdueDigestByUser.values()) {
+    // Demo, seeded, and App Review accounts get no nag emails
+    if (isNagEmailExcluded(entry.email)) {
+      digestEmailsSkipped++;
+      continue;
+    }
+    await sendNotificationDigestEmail({
+      to: entry.email,
+      name: entry.name,
+      overdue: entry.items,
+    });
+    digestEmailsSent++;
   }
 
   return NextResponse.json({
@@ -134,5 +153,7 @@ export async function GET(req: NextRequest) {
     dueSoon: dueSoon.length,
     overdue: overdue.length,
     notificationsCreated: created,
+    digestEmailsSent,
+    digestEmailsSkipped,
   });
 }
