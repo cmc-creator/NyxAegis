@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { sendTaskDueSoonEmail, sendNotificationDigestEmail, isNagEmailExcluded, type NagDigestOverdueItem } from "@/lib/email";
+import { sendNotificationDigestEmail, isNagEmailExcluded, type NagDigestOverdueItem, type NagDigestDueSoonItem } from "@/lib/email";
 
 export const maxDuration = 30;
 
@@ -75,6 +75,18 @@ export async function GET(req: NextRequest) {
 
   let created = 0;
 
+  // Group every task reminder per person so each person gets ONE digest
+  // email per run, combining due-soon and overdue items.
+  type TaskDigestEntry = { email: string; name: string; dueSoon: NagDigestDueSoonItem[]; overdue: NagDigestOverdueItem[] };
+  const digestByUser = new Map<string, TaskDigestEntry>();
+  const addToDigest = (userId: string, email: string | null | undefined, name: string, bucket: "dueSoon" | "overdue", item: NagDigestDueSoonItem | NagDigestOverdueItem) => {
+    if (!email) return;
+    const entry: TaskDigestEntry = digestByUser.get(userId) ?? { email, name, dueSoon: [], overdue: [] };
+    if (bucket === "dueSoon") entry.dueSoon.push(item as NagDigestDueSoonItem);
+    else entry.overdue.push(item as NagDigestOverdueItem);
+    digestByUser.set(userId, entry);
+  };
+
   for (const task of dueSoon) {
     const notifyUserId = task.rep?.user?.id ?? task.createdByUserId;
     if (!notifyUserId) continue;
@@ -89,21 +101,10 @@ export async function GET(req: NextRequest) {
     });
     created++;
 
-    // Also email the user
     const userEmail = task.rep?.user?.email ?? creatorMap[task.createdByUserId ?? ""]?.email;
     const userName = task.rep?.user?.name ?? creatorMap[task.createdByUserId ?? ""]?.name ?? "";
-    if (userEmail) {
-      await sendTaskDueSoonEmail({
-        to: userEmail,
-        name: userName,
-        taskTitle: task.title,
-        dueDate: fmt(task.dueAt),
-      });
-    }
+    addToDigest(notifyUserId, userEmail, userName, "dueSoon", { title: task.title, dueDate: fmt(task.dueAt) });
   }
-
-  // Group overdue items per person so each person gets ONE digest email per run
-  const overdueDigestByUser = new Map<string, { email: string; name: string; items: NagDigestOverdueItem[] }>();
 
   for (const task of overdue) {
     const notifyUserId = task.rep?.user?.id ?? task.createdByUserId;
@@ -121,20 +122,12 @@ export async function GET(req: NextRequest) {
 
     const userEmail = task.rep?.user?.email ?? creatorMap[task.createdByUserId ?? ""]?.email;
     const userName = task.rep?.user?.name ?? creatorMap[task.createdByUserId ?? ""]?.name ?? "";
-    if (userEmail) {
-      const entry: { email: string; name: string; items: NagDigestOverdueItem[] } = overdueDigestByUser.get(notifyUserId) ?? {
-        email: userEmail,
-        name: userName,
-        items: [],
-      };
-      entry.items.push({ title: task.title, dueDate: fmt(task.dueAt) });
-      overdueDigestByUser.set(notifyUserId, entry);
-    }
+    addToDigest(notifyUserId, userEmail, userName, "overdue", { title: task.title, dueDate: fmt(task.dueAt) });
   }
 
   let digestEmailsSent = 0;
   let digestEmailsSkipped = 0;
-  for (const entry of overdueDigestByUser.values()) {
+  for (const entry of digestByUser.values()) {
     // Demo, seeded, and App Review accounts get no nag emails
     if (isNagEmailExcluded(entry.email)) {
       digestEmailsSkipped++;
@@ -143,7 +136,8 @@ export async function GET(req: NextRequest) {
     await sendNotificationDigestEmail({
       to: entry.email,
       name: entry.name,
-      overdue: entry.items,
+      dueSoon: entry.dueSoon,
+      overdue: entry.overdue,
     });
     digestEmailsSent++;
   }

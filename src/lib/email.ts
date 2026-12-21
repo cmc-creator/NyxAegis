@@ -69,6 +69,7 @@ export async function sendTaskDueSoonEmail(opts: {
   taskTitle: string;
   dueDate: string;
 }) {
+  if (isNagEmailExcluded(opts.to)) return;
   if (!canSend()) return;
   await deliver({
       from: FROM,
@@ -91,6 +92,7 @@ export async function sendTaskOverdueEmail(opts: {
   taskTitle: string;
   dueDate: string;
 }) {
+  if (isNagEmailExcluded(opts.to)) return;
   if (!canSend()) return;
   await deliver({
       from: FROM,
@@ -268,6 +270,7 @@ export async function sendStalePipelineEmail(opts: {
   stage: string;
   daysStale: number;
 }) {
+  if (isNagEmailExcluded(opts.to)) return;
   if (!canSend()) return;
   const stageLabel = opts.stage.replace(/_/g, " ");
   await deliver({
@@ -291,6 +294,7 @@ export async function sendInactiveSourceEmail(opts: {
   sourceName: string;
   daysSinceLastReferral: number;
 }) {
+  if (isNagEmailExcluded(opts.to)) return;
   if (!canSend()) return;
   await deliver({
       from: FROM,
@@ -312,6 +316,7 @@ export async function sendRepInactiveEmail(opts: {
   name: string;
   daysSinceActivity: number;
 }) {
+  if (isNagEmailExcluded(opts.to)) return;
   if (!canSend()) return;
   await deliver({
       from: FROM,
@@ -330,11 +335,17 @@ export async function sendRepInactiveEmail(opts: {
 
 // ── Nag Email Exclusions ─────────────────────────────────────────────────────
 // Demo, seeded, and store review accounts never receive the reminder
-// ("nag") emails: stale pipeline, activity reminders, and overdue tasks.
-// The seeded demo reps and the App Review account are the plus-addressed
-// aliases of the company Gmail mailbox listed here. The pattern check also
-// covers any future test or review alias created the same house way
+// ("nag") emails: stale pipeline, referral sources going cold, activity
+// reminders, and task due-soon or overdue notices. The seeded demo reps
+// and the App Review account are the plus-addressed aliases of the company
+// Gmail mailbox listed here. The pattern check also covers any future
+// test or review alias created the same house way
 // (nyxcollectivellc+<tag>@gmail.com). Real customers never use that mailbox.
+//
+// The check is enforced inside every nag send function in this file (the
+// choke point), not just in the cron routes, so no caller - current or
+// future - can send a nag email to an excluded address. Non-nag mail
+// (verification, password reset, assignments) is NOT blocked.
 const NAG_EXCLUDED_EMAILS = new Set([
   "nyxcollectivellc+aegisreview@gmail.com", // App Review account
   "nyxcollectivellc+aegisrep@gmail.com", // Proof Rep (seeded demo rep)
@@ -363,6 +374,16 @@ export interface NagDigestOverdueItem {
   dueDate: string;
 }
 
+export interface NagDigestDueSoonItem {
+  title: string;
+  dueDate: string;
+}
+
+export interface NagDigestInactiveSourceItem {
+  name: string;
+  daysSince: number;
+}
+
 function digestSection(color: string, heading: string, lines: string[], href: string, label: string): string {
   return `
     <div style="margin-bottom:22px;">
@@ -379,11 +400,17 @@ export async function sendNotificationDigestEmail(opts: {
   stale?: NagDigestStaleItem[];
   activityDays?: number;
   overdue?: NagDigestOverdueItem[];
+  dueSoon?: NagDigestDueSoonItem[];
+  inactiveSources?: NagDigestInactiveSourceItem[];
 }) {
+  if (isNagEmailExcluded(opts.to)) return;
   if (!canSend()) return;
   const stale = opts.stale ?? [];
   const overdue = opts.overdue ?? [];
-  const total = stale.length + overdue.length + (opts.activityDays ? 1 : 0);
+  const dueSoon = opts.dueSoon ?? [];
+  const inactiveSources = opts.inactiveSources ?? [];
+  const total =
+    stale.length + overdue.length + dueSoon.length + inactiveSources.length + (opts.activityDays ? 1 : 0);
   if (total === 0) return;
 
   const sections: string[] = [];
@@ -419,6 +446,30 @@ export async function sendNotificationDigestEmail(opts: {
         overdue.map((i) => `<strong style="color:#ede4cf;">${i.title}</strong> &bull; Was due: ${i.dueDate}`),
         `${BASE}/rep/tasks`,
         "View My Tasks"
+      )
+    );
+  }
+  if (dueSoon.length > 0) {
+    sections.push(
+      digestSection(
+        "#38bdf8",
+        `Tasks Due Soon (${dueSoon.length})`,
+        dueSoon.map((i) => `<strong style="color:#ede4cf;">${i.title}</strong> &bull; Due: ${i.dueDate}`),
+        `${BASE}/rep/tasks`,
+        "View My Tasks"
+      )
+    );
+  }
+  if (inactiveSources.length > 0) {
+    sections.push(
+      digestSection(
+        "#f97316",
+        `Referral Sources Going Cold (${inactiveSources.length})`,
+        inactiveSources.map(
+          (i) => `<strong style="color:#ede4cf;">${i.name}</strong> &bull; No referral in ${i.daysSince}+ days`
+        ),
+        `${BASE}/rep/territory`,
+        "View Territory"
       )
     );
   }

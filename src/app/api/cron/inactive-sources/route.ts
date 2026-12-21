@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
-import { sendInactiveSourceEmail } from "@/lib/email";
+import { sendNotificationDigestEmail, isNagEmailExcluded, type NagDigestInactiveSourceItem } from "@/lib/email";
 
 export const maxDuration = 30;
 
@@ -61,6 +61,9 @@ export async function GET(req: NextRequest) {
 
   let notificationsCreated = 0;
 
+  // Group cold sources per rep so each person gets ONE digest email per run
+  const digestByUser = new Map<string, { email: string; name: string; items: NagDigestInactiveSourceItem[] }>();
+
   for (const source of inactiveSources) {
     const repUser = source.assignedRep?.user;
     if (!repUser) continue;
@@ -82,20 +85,38 @@ export async function GET(req: NextRequest) {
     });
     notificationsCreated++;
 
-    // Email
     if (repUser.email) {
-      await sendInactiveSourceEmail({
-        to: repUser.email,
+      const entry: { email: string; name: string; items: NagDigestInactiveSourceItem[] } = digestByUser.get(repUser.id) ?? {
+        email: repUser.email,
         name: repUser.name ?? "",
-        sourceName: source.name,
-        daysSinceLastReferral: daysSince,
-      });
+        items: [],
+      };
+      entry.items.push({ name: source.name, daysSince });
+      digestByUser.set(repUser.id, entry);
     }
+  }
+
+  let digestEmailsSent = 0;
+  let digestEmailsSkipped = 0;
+  for (const entry of digestByUser.values()) {
+    // Demo, seeded, and App Review accounts get no nag emails
+    if (isNagEmailExcluded(entry.email)) {
+      digestEmailsSkipped++;
+      continue;
+    }
+    await sendNotificationDigestEmail({
+      to: entry.email,
+      name: entry.name,
+      inactiveSources: entry.items,
+    });
+    digestEmailsSent++;
   }
 
   return NextResponse.json({
     ok: true,
     inactiveSources: inactiveSources.length,
     notificationsCreated,
+    digestEmailsSent,
+    digestEmailsSkipped,
   });
 }
