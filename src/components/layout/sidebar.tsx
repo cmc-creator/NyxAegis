@@ -206,6 +206,7 @@ const ACCOUNT_NAV: NavGroup[] = [
   {
     group: "Billing", tint: "purple",
     items: [
+      { href: "/account/billing", label: "Billing" },
       { href: "/account/invoices", label: "Invoices" },
     ],
   },

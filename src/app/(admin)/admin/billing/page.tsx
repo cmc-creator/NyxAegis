@@ -61,7 +61,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
       <div className="nyx-store-hide" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 16 }}>
         {(Object.keys(TIERS) as TierKey[]).map((key) => {
           const tier = TIERS[key];
-          const isCurrent = key === currentTier;
+          const isCurrent = subscribed && key === currentTier;
           return (
             <div key={key} style={{ ...card, marginBottom: 0, borderColor: isCurrent ? "rgba(201,168,76,0.55)" : "rgba(216,232,244,0.08)" }}>
               <div style={{ fontSize: "0.7rem", fontWeight: 700, color: "var(--nyx-accent)", letterSpacing: "0.12em", textTransform: "uppercase", marginBottom: 8 }}>
